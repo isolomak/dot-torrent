@@ -413,6 +413,82 @@ describe('Create torrent file tests', () => {
 			assert.deepStrictEqual(result.info, expected.info);
 		});
 
+		describe('Output file in a source', () => {
+			const SOURCE_PATH = path.join(DUMP_FOLDER, 'withOutput');
+			const INNER_OUT_PATH = path.join(SOURCE_PATH, 'nested', 'b.torrent');
+
+			beforeAll(() => {
+				fs.mkdirSync(path.dirname(INNER_OUT_PATH), { recursive: true });
+				fs.writeFileSync(path.join(SOURCE_PATH, 'a.txt'), 'content');
+				fs.writeFileSync(path.join(SOURCE_PATH, 'nested', 'c.txt'), 'content');
+				fs.symlinkSync(path.resolve(SOURCE_PATH), path.join(DUMP_FOLDER, 'linkToWithOutput'));
+			});
+
+			test.each([
+				[ 'the same path', INNER_OUT_PATH ],
+				[ 'an absolute path', path.resolve(INNER_OUT_PATH) ],
+				[ 'a path with a link', path.join(DUMP_FOLDER, 'linkToWithOutput', 'nested', 'b.torrent') ],
+			])('should create the same info again for %s', async (_, outPath) => {
+				fs.rmSync(INNER_OUT_PATH, { force: true });
+
+				await create({ announceList: [], source: SOURCE_PATH }, outPath);
+				const expected = bencodec.decode(fs.readFileSync(outPath)) as BencodeDictionary;
+
+				await create({ announceList: [], source: SOURCE_PATH }, outPath);
+				const result = bencodec.decode(fs.readFileSync(outPath)) as BencodeDictionary;
+
+				assert.deepStrictEqual((result.info as BencodeDictionary).files, [
+					{ length: 7, path: [ Buffer.from('a.txt') ] },
+					{ length: 7, path: [ Buffer.from('nested'), Buffer.from('c.txt') ] },
+				]);
+				assert.deepStrictEqual(result.info, expected.info);
+			});
+
+			test('should leave out the output file only for the call that writes it', async () => {
+				const sourcePath = path.join(DUMP_FOLDER, 'withTwoOutputs');
+				const outPaths = [ 'a.torrent', 'b.torrent' ].map(name => path.join(sourcePath, name));
+				fs.mkdirSync(sourcePath);
+				fs.writeFileSync(outPaths[0], 'old a');
+				fs.writeFileSync(outPaths[1], 'old content b');
+				const generator = new TorrentGenerator({ announceList: [], source: sourcePath });
+
+				await generator.create(OUT_PATH);
+				const all = (bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary).info as BencodeDictionary;
+
+				assert.deepStrictEqual(all.files, [
+					{ length: 5, path: [ Buffer.from('a.torrent') ] },
+					{ length: 13, path: [ Buffer.from('b.torrent') ] },
+				]);
+
+				await Promise.all([ generator.create(outPaths[0]), generator.create(OUT_PATH) ]);
+
+				const info = (bencodec.decode(fs.readFileSync(outPaths[0])) as BencodeDictionary).info as BencodeDictionary;
+
+				assert.deepStrictEqual(info.files, [ { length: 13, path: [ Buffer.from('b.torrent') ] } ]);
+				assert.deepStrictEqual(
+					info.pieces,
+					crypto.createHash('sha1').update('old content b').digest()
+				);
+			});
+
+			test('should reject and keep the source if it is the output file', async () => {
+				const sourcePath = path.join(DUMP_FOLDER, 'sourceAndOutput.txt');
+				const linkPath = path.join(DUMP_FOLDER, 'linkToSourceAndOutput.txt');
+				fs.writeFileSync(sourcePath, 'content');
+				fs.symlinkSync(path.resolve(sourcePath), linkPath);
+
+				for (const outPath of [ sourcePath, linkPath ]) {
+					await assert.rejects(
+						create({ announceList: [], source: sourcePath }, outPath),
+						{ code: 'EINVAL', message: `EINVAL: output file is the source '${sourcePath}'` }
+					);
+				}
+
+				assert.equal(fs.readFileSync(sourcePath, 'utf-8'), 'content');
+			});
+
+		});
+
 		describe('Links in a directory', () => {
 			const TARGET_PATH = path.join(DUMP_FOLDER, 'linkTargets');
 
