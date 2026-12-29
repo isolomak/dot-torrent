@@ -260,7 +260,7 @@ describe('Create torrent file tests', () => {
 				resultInfo.files,
 				[
 					{ length: 61372, path: [ Buffer.from('file_1.txt') ] },
-					{ length: 61372, path: [ Buffer.from('subDirectory/file_2.txt') ] },
+					{ length: 61372, path: [ Buffer.from('subDirectory'), Buffer.from('file_2.txt') ] },
 				]
 			);
 		});
@@ -275,6 +275,37 @@ describe('Create torrent file tests', () => {
 			const resultInfo = result.info as BencodeDictionary;
 
 			assert.equal('files' in resultInfo, false);
+		});
+
+		test('should split nested paths with Windows separators', async () => {
+			const { posix } = path;
+			let createOnWindows = create;
+
+			jest.isolateModules(() => {
+				jest.doMock('path', () => ({
+					...posix,
+					sep: '\\',
+					relative: (from: string, to: string) => posix.relative(from, to).split('/').join('\\'),
+				}));
+				createOnWindows = require('../src').create;
+				jest.dontMock('path');
+			});
+
+			await createOnWindows({
+				announceList: [],
+				source: './test/testSources/directorySource',
+			},                    OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const resultInfo = result.info as BencodeDictionary;
+
+			assert.deepStrictEqual(
+				resultInfo.files,
+				[
+					{ length: 61372, path: [ Buffer.from('file_1.txt') ] },
+					{ length: 61372, path: [ Buffer.from('subDirectory'), Buffer.from('file_2.txt') ] },
+				]
+			);
 		});
 
 	});

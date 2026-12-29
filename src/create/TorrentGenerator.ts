@@ -140,7 +140,7 @@ export default class TorrentGenerator {
 		}
 
 		this._torrentInfo.files = files.map(file => {
-			return { length: file.length, path: [ file.relativePath ] };
+			return { length: file.length, path: file.relativePath.split(path.sep) };
 		});
 	}
 
