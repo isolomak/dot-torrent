@@ -59,6 +59,26 @@ describe('Create torrent file tests', () => {
 			await assert.rejects(generator.create(OUT_PATH), { code: 'ENOENT' });
 		});
 
+		test('should reject if outPath is not provided', async () => {
+			await assert.rejects(
+				// @ts-ignore - for testing purposes
+				create({ announceList: [], source: './test/testSources/directorySource' }),
+				{ code: 'ERR_INVALID_ARG_TYPE' }
+			);
+		});
+
+		test('should reject if a field can not be encoded', async () => {
+			await assert.rejects(
+				create({
+					announceList: [],
+					// @ts-ignore - for testing purposes
+					comment: () => 'comment',
+					source: './test/testSources/directorySource',
+				},     OUT_PATH),
+				{ message: 'function is unsupported type.' }
+			);
+		});
+
 	});
 
 	describe('Announce tests', () => {

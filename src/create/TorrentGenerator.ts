@@ -40,34 +40,27 @@ export default class TorrentGenerator {
 	 * Create torrent file
 	 */
 	public async create(outPath: string): Promise<boolean> {
-		return new Promise(async (resolve, reject) => {
+		// TODO: validate mandatory fields
 
-			// TODO: validate mandatory fields
+		this._announce();
+		this._announceList();
+		this._comment();
+		this._createdBy();
+		this._creationDate();
+		this._encoding();
+		this._files();
+		this._length();
+		this._name();
+		this._pieceLength();
+		this._private();
+		this._publisher();
+		this._publisherUrl();
 
-			this._announce();
-			this._announceList();
-			this._comment();
-			this._createdBy();
-			this._creationDate();
-			this._encoding();
-			this._files();
-			this._length();
-			this._name();
-			this._pieceLength();
-			this._private();
-			this._publisher();
-			this._publisherUrl();
+		await this._pieces();
 
-			try {
-				await this._pieces();
-			}
-			catch (err) {
-				reject(err);
-				return ;
-			}
+		this._torrent.info = this._torrentInfo;
 
-			this._torrent.info = this._torrentInfo;
-
+		return new Promise((resolve, reject) => {
 			fs.writeFile(outPath, bencodec.encode(this._torrent), (err => {
 				err ? reject(err) : resolve(true);
 			}));
