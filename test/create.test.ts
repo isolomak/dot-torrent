@@ -61,6 +61,50 @@ describe('Create torrent file tests', () => {
 			await assert.rejects(generator.create(OUT_PATH), { code: 'ENOENT' });
 		});
 
+		describe('Open files', () => {
+
+			const isOpen = (filePath: string) => {
+				const { dev, ino } = fs.statSync(filePath);
+
+				return fs.readdirSync('/dev/fd').some(fd => {
+					try {
+						const stats = fs.fstatSync(Number(fd));
+						return stats.dev === dev && stats.ino === ino;
+					}
+					catch {
+						return false;
+					}
+				});
+			};
+
+			test('should close source files', async () => {
+				const sourcePath = path.join(DUMP_FOLDER, 'closed.txt');
+				fs.writeFileSync(sourcePath, 'content');
+
+				const fd = fs.openSync(sourcePath, 'r');
+				assert.equal(isOpen(sourcePath), true);
+				fs.closeSync(fd);
+
+				await create({ announceList: [], source: sourcePath }, OUT_PATH);
+
+				assert.equal(isOpen(sourcePath), false);
+			});
+
+			test('should close a source file after a read error', async () => {
+				const sourcePath = path.join(DUMP_FOLDER, 'closedAfterError');
+				fs.writeFileSync(sourcePath, 'content');
+
+				const generator = new TorrentGenerator({ announceList: [], source: sourcePath });
+				fs.unlinkSync(sourcePath);
+				fs.mkdirSync(sourcePath);
+
+				await assert.rejects(generator.create(OUT_PATH), { code: 'EISDIR', syscall: 'read' });
+
+				assert.equal(isOpen(sourcePath), false);
+			});
+
+		});
+
 		describe('Named pipes', () => {
 			const PIPE_PATH = path.resolve(DUMP_FOLDER, 'withPipe', 'pipe');
 
@@ -469,6 +513,22 @@ describe('Create torrent file tests', () => {
 					info.pieces,
 					crypto.createHash('sha1').update('old content b').digest()
 				);
+			});
+
+			test('should choose the piece length without the old output', async () => {
+				const sourcePath = path.join(DUMP_FOLDER, 'withLargeOutput');
+				const outPath = path.join(sourcePath, 'b.torrent');
+				fs.mkdirSync(sourcePath);
+				fs.writeFileSync(path.join(sourcePath, 'a.bin'), '');
+				fs.truncateSync(path.join(sourcePath, 'a.bin'), 32 * 1024 * 1024);
+				fs.writeFileSync(outPath, '');
+				fs.truncateSync(outPath, 64 * 1024 * 1024);
+
+				await create({ announceList: [], source: sourcePath }, outPath);
+
+				const result = bencodec.decode(fs.readFileSync(outPath)) as BencodeDictionary;
+
+				assert.equal((result.info as BencodeDictionary)['piece length'], 32768);
 			});
 
 			test('should reject and keep the source if it is the output file', async () => {

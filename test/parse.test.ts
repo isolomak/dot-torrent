@@ -307,6 +307,7 @@ describe('Parse tests', () => {
 				[ 'an integer above 2^53', 'd6:lengthi9007199254740993e4:name1:ae' ],
 				[ 'an integer with leading zeros', 'd6:lengthi005e4:name1:ae' ],
 				[ 'a fraction', 'd6:lengthi5.5e4:name1:ae' ],
+				[ 'an integer with a plus sign', 'd6:lengthi+5e4:name1:ae' ],
 				[ 'keys sorted by bytes', 'd4:name1:a3:\uff5ei1e4:\u{1f600}i1ee' ],
 				[ 'nested lists and dictionaries', 'd5:filesld4:pathl1:bee3:fooled1:bi1e1:adeee4:name1:ae' ],
 				[ 'an "info" key inside', 'd4:infod1:b0:1:a0:e4:name1:ae' ],
@@ -342,6 +343,7 @@ describe('Parse tests', () => {
 
 			test.each([
 				[ 'a string without a colon', '4:name1:b1:a1cee', 'd1:a1:c4:name1:be' ],
+				[ 'a string without a colon at the end', '1:al1beee', 'd1:al1:bee' ],
 				[ 'a key without a colon', '4:name1:b1a1:cee', 'd1:a1:c4:name1:be' ],
 				[ 'a key with an integer flag', '4:name1:bi1e:a1:cee', 'd1:a1:c4:name1:be' ],
 				[ 'a colon after an integer', '4:name1:b1:ai1e:ee', 'd1:ai1e4:name1:be' ],
