@@ -57,7 +57,7 @@ export default class SourceParser {
 		return {
 			fullPath: path.resolve(filePath),
 			relativePath: path.relative(this._source, filePath),
-			length: size ? size : fs.lstatSync(this._source).size,
+			length: size ?? fs.statSync(this._source).size,
 		};
 	}
 
@@ -65,10 +65,13 @@ export default class SourceParser {
 	 * Parse source and collect files info
 	 */
 	private _parseSource(): void {
-		const stats = fs.lstatSync(this._source);
+		const stats = fs.statSync(this._source);
 
 		if (stats.isDirectory()) {
 			this._collectDirectoryFilesRecursively(this._source);
+		}
+		else {
+			this._files.push( this.getFileInfo(this._source) );
 		}
 	}
 
