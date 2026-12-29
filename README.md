@@ -1,9 +1,10 @@
 
 # Dot-Torrent
 
-![ci](https://github.com/IvanSolomakhin/dot-torrent/workflows/ci/badge.svg)
-[![Coverage Status](https://coveralls.io/repos/github/IvanSolomakhin/dot-torrent/badge.svg)](https://coveralls.io/github/IvanSolomakhin/dot-torrent)
+[![ci](https://github.com/isolomak/dot-torrent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/isolomak/dot-torrent/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/dot-torrent)](https://npmjs.org/package/dot-torrent)
 [![NPM Downloads](https://img.shields.io/npm/dt/dot-torrent)](https://npmjs.org/package/dot-torrent)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue.svg)](https://www.typescriptlang.org/)
 [![NPM License](https://img.shields.io/npm/l/dot-torrent)](LICENSE)
 
 Library for parsing and creating [torrent](https://en.wikipedia.org/wiki/Torrent_file) files  
