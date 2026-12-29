@@ -84,7 +84,7 @@ export default class SourceParser {
 		const stats = fs.statSync(this._source);
 
 		if (stats.isDirectory()) {
-			this._collectDirectoryFilesRecursively(this._source);
+			this._collectDirectoryFilesRecursively(path.resolve(this._source));
 		}
 		else {
 			assertFile(stats, this._source);

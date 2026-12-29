@@ -155,7 +155,7 @@ export default class TorrentGenerator {
 	private _name(): void {
 		this._torrentInfo.name = this._parameters.name
 			? this._parameters.name
-			: path.basename(this._parameters.source);
+			: path.basename(path.resolve(this._parameters.source));
 	}
 
 	/**

@@ -62,7 +62,7 @@ describe('Create torrent file tests', () => {
 		});
 
 		describe('Named pipes', () => {
-			const PIPE_PATH = path.join(DUMP_FOLDER, 'withPipe', 'pipe');
+			const PIPE_PATH = path.resolve(DUMP_FOLDER, 'withPipe', 'pipe');
 
 			beforeAll(() => {
 				fs.mkdirSync(path.dirname(PIPE_PATH));
@@ -453,7 +453,7 @@ describe('Create torrent file tests', () => {
 			test('should reject if a link is broken', async () => {
 				await assert.rejects(
 					createWithLinks('brokenLink', { link: path.join(TARGET_PATH, 'missing') }),
-					{ code: 'ENOENT', message: `ENOENT: broken link '${path.join(DUMP_FOLDER, 'brokenLink', 'link')}'` }
+					{ code: 'ENOENT', message: `ENOENT: broken link '${path.resolve(DUMP_FOLDER, 'brokenLink', 'link')}'` }
 				);
 			});
 
@@ -463,7 +463,7 @@ describe('Create torrent file tests', () => {
 						a: path.join(DUMP_FOLDER, 'parentLink'),
 						b: path.join(DUMP_FOLDER, 'parentLink'),
 					}),
-					{ code: 'ELOOP', message: `ELOOP: link to a parent directory '${path.join(DUMP_FOLDER, 'parentLink', 'a')}'` }
+					{ code: 'ELOOP', message: `ELOOP: link to a parent directory '${path.resolve(DUMP_FOLDER, 'parentLink', 'a')}'` }
 				);
 			});
 
@@ -474,7 +474,7 @@ describe('Create torrent file tests', () => {
 
 				await assert.rejects(
 					createWithLinks('crossLinks', { other: otherPath }),
-					{ code: 'ELOOP', message: `ELOOP: link to a parent directory '${path.join(DUMP_FOLDER, 'crossLinks', 'other', 'back')}'` }
+					{ code: 'ELOOP', message: `ELOOP: link to a parent directory '${path.resolve(DUMP_FOLDER, 'crossLinks', 'other', 'back')}'` }
 				);
 			});
 
@@ -585,6 +585,63 @@ describe('Create torrent file tests', () => {
 				resultInfo.name,
 				Buffer.from('directorySource')
 			);
+		});
+
+		describe('Relative sources', () => {
+			const BASE_PATH = path.resolve(DUMP_FOLDER, 'relativeSources');
+			const NAME_OUT_PATH = path.resolve(OUT_PATH);
+			const initialPath = process.cwd();
+
+			const createInfo = async (source: string, name?: string) => {
+				await create({ announceList: [], name, source }, NAME_OUT_PATH);
+
+				return (bencodec.decode(fs.readFileSync(NAME_OUT_PATH)) as BencodeDictionary).info as BencodeDictionary;
+			};
+
+			beforeAll(() => {
+				fs.mkdirSync(path.join(BASE_PATH, 'parent', 'child'), { recursive: true });
+				fs.writeFileSync(path.join(BASE_PATH, 'parent', 'child', 'a.txt'), 'content');
+				fs.symlinkSync(path.join(BASE_PATH, 'parent', 'child'), path.join(BASE_PATH, 'link'));
+				process.chdir(path.join(BASE_PATH, 'parent', 'child'));
+			});
+
+			afterAll(() => {
+				process.chdir(initialPath);
+			});
+
+			test.each([
+				[ '.', 'child' ],
+				[ './', 'child' ],
+				[ '..', 'parent' ],
+				[ '../', 'parent' ],
+				[ '../child/.', 'child' ],
+				[ '../child/..', 'parent' ],
+				[ '../../link/.', 'link' ],
+				[ '../../link', 'link' ],
+				[ '../child/', 'child' ],
+				[ 'a.txt', 'a.txt' ],
+			])('should create "name" field for source "%s"', async (source, name) => {
+				assert.deepStrictEqual((await createInfo(source)).name, Buffer.from(name));
+			});
+
+			test('should keep the provided name', async () => {
+				assert.deepStrictEqual((await createInfo('.', '..')).name, Buffer.from('..'));
+			});
+
+			test('should collect files of the named directory if the source ends with ".." after a link', async () => {
+				const info = await createInfo('../../link/..');
+
+				assert.deepStrictEqual(info.name, Buffer.from('relativeSources'));
+				assert.deepStrictEqual(info.files, [
+					{ length: 7, path: [ Buffer.from('link'), Buffer.from('a.txt') ] },
+					{ length: 7, path: [ Buffer.from('parent'), Buffer.from('child'), Buffer.from('a.txt') ] },
+				]);
+			});
+
+			test('should reject an empty source', async () => {
+				await assert.rejects(createInfo(''), { code: 'ENOENT' });
+			});
+
 		});
 
 	});
