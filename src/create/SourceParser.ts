@@ -9,6 +9,15 @@ function createError(code: string, message: string): Error {
 	return Object.assign(new Error(`${code}: ${message}`), { code });
 }
 
+/**
+ * Reject pipes, sockets and devices: reading them may never end
+ */
+function assertFile(stats: fs.Stats, filePath: string): void {
+	if (!stats.isFile()) {
+		throw createError('EINVAL', `not a file or a directory '${filePath}'`);
+	}
+}
+
 export default class SourceParser {
 
 	private _files: Array<ISourceFileInfo>;
@@ -78,6 +87,7 @@ export default class SourceParser {
 			this._collectDirectoryFilesRecursively(this._source);
 		}
 		else {
+			assertFile(stats, this._source);
 			this._files.push( this.getFileInfo(this._source) );
 		}
 	}
@@ -102,9 +112,13 @@ export default class SourceParser {
 				throw createError('ENOENT', `broken link '${filePath}'`);
 			}
 
-			fileStats.isDirectory()
-				? this._collectDirectoryFilesRecursively(filePath, [ ...parentPaths, realPath ])
-				: this._files.push( this.getFileInfo(filePath, fileStats.size) );
+			if (fileStats.isDirectory()) {
+				this._collectDirectoryFilesRecursively(filePath, [ ...parentPaths, realPath ]);
+			}
+			else {
+				assertFile(fileStats, filePath);
+				this._files.push( this.getFileInfo(filePath, fileStats.size) );
+			}
 		}
 	}
 

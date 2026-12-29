@@ -1,6 +1,7 @@
 import assert from 'assert';
 import bencodec from 'bencodec';
 import { BencodeDictionary } from 'bencodec/lib/types';
+import { execFileSync } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -58,6 +59,30 @@ describe('Create torrent file tests', () => {
 			fs.unlinkSync(sourcePath);
 
 			await assert.rejects(generator.create(OUT_PATH), { code: 'ENOENT' });
+		});
+
+		describe('Named pipes', () => {
+			const PIPE_PATH = path.join(DUMP_FOLDER, 'withPipe', 'pipe');
+
+			beforeAll(() => {
+				fs.mkdirSync(path.dirname(PIPE_PATH));
+				execFileSync('mkfifo', [ PIPE_PATH ]);
+			});
+
+			test('should reject if the source is not a file or a directory', async () => {
+				await assert.rejects(
+					create({ announceList: [], source: PIPE_PATH }, OUT_PATH),
+					{ code: 'EINVAL', message: `EINVAL: not a file or a directory '${PIPE_PATH}'` }
+				);
+			});
+
+			test('should reject if a directory has something else than files and directories', async () => {
+				await assert.rejects(
+					create({ announceList: [], source: path.dirname(PIPE_PATH) }, OUT_PATH),
+					{ code: 'EINVAL', message: `EINVAL: not a file or a directory '${PIPE_PATH}'` }
+				);
+			});
+
 		});
 
 		test('should reject if outPath is not provided', async () => {
