@@ -13,6 +13,29 @@ function isSingleFile(files: Array<ISourceFileInfo>): boolean {
 	return files.length === 1 && !files[0].relativePath;
 }
 
+/**
+ * Get path without links, or null if there is no such file
+ */
+function getRealPath(filePath: string): string | null {
+	try {
+		return fs.realpathSync.native(filePath);
+	}
+	catch {
+		return null;
+	}
+}
+
+/**
+ * Leave out the output file: its content is replaced by the torrent
+ */
+function excludeOutput(files: Array<ISourceFileInfo>, outPath: string): Array<ISourceFileInfo> {
+	const realOutPath = getRealPath(outPath);
+
+	return realOutPath
+		? files.filter(file => getRealPath(file.fullPath) !== realOutPath)
+		: files;
+}
+
 export default class TorrentGenerator {
 
 	private _parameters: ICreateTorrentParams;
@@ -40,34 +63,47 @@ export default class TorrentGenerator {
 	 * Create torrent file
 	 */
 	public async create(outPath: string): Promise<boolean> {
-		return new Promise(async (resolve, reject) => {
+		// TODO: validate mandatory fields
 
-			// TODO: validate mandatory fields
+		const sourceFiles = this._sourceParser.getFiles();
+		const files = excludeOutput(sourceFiles, outPath);
 
-			this._announce();
-			this._announceList();
-			this._comment();
-			this._createdBy();
-			this._creationDate();
-			this._encoding();
-			this._files();
-			this._length();
-			this._name();
-			this._pieceLength();
-			this._private();
-			this._publisher();
-			this._publisherUrl();
+		if (isSingleFile(sourceFiles) && !files.length) {
+			throw Object.assign(
+				new Error(`EINVAL: output file is the source '${this._parameters.source}'`),
+				{ code: 'EINVAL' }
+			);
+		}
 
-			try {
-				await this._pieces();
-			}
-			catch (err) {
-				reject(err);
-				return ;
-			}
+		const pieceCollector = files.length === sourceFiles.length
+			? this._pieceCollector
+			: new PieceCollector(
+				files.map(file => file.fullPath),
+				files.reduce((total, file) => total + file.length, 0)
+			);
 
-			this._torrent.info = this._torrentInfo;
+		this._announce();
+		this._announceList();
+		this._comment();
+		this._createdBy();
+		this._creationDate();
+		this._encoding();
+		this._name();
+		this._private();
+		this._publisher();
+		this._publisherUrl();
 
+		await pieceCollector.collectFromFiles();
+
+		// Parallel calls share _torrentInfo: do not await between setting these fields and encoding.
+		this._files(files);
+		this._length(files);
+		this._pieceLength(pieceCollector);
+		this._pieces(pieceCollector);
+
+		this._torrent.info = this._torrentInfo;
+
+		return new Promise((resolve, reject) => {
 			fs.writeFile(outPath, bencodec.encode(this._torrent), (err => {
 				err ? reject(err) : resolve(true);
 			}));
@@ -132,9 +168,7 @@ export default class TorrentGenerator {
 	/**
 	 * Set 'files' field to torrent info
 	 */
-	private _files(): void {
-		const files = this._sourceParser.getFiles();
-
+	private _files(files: Array<ISourceFileInfo>): void {
 		if (isSingleFile(files)) {
 			return ;
 		}
@@ -148,9 +182,7 @@ export default class TorrentGenerator {
 	 * Set 'length' field to torrent info
 	 * only for single file torrent
 	 */
-	private _length(): void {
-		const files = this._sourceParser.getFiles();
-
+	private _length(files: Array<ISourceFileInfo>): void {
 		if (isSingleFile(files)) {
 			this._torrentInfo.length = files[0].length;
 		}
@@ -162,22 +194,21 @@ export default class TorrentGenerator {
 	private _name(): void {
 		this._torrentInfo.name = this._parameters.name
 			? this._parameters.name
-			: path.basename(this._parameters.source);
+			: path.basename(path.resolve(this._parameters.source));
 	}
 
 	/**
 	 * Set 'piece length' field to torrent info
 	 */
-	private _pieceLength(): void {
-		this._torrentInfo['piece length'] = this._pieceCollector.getPieceLength();
+	private _pieceLength(pieceCollector: PieceCollector): void {
+		this._torrentInfo['piece length'] = pieceCollector.getPieceLength();
 	}
 
 	/**
 	 * Set 'pieces' field to torrent info
 	 */
-	private async _pieces(): Promise<void> {
-		await this._pieceCollector.collectFromFiles();
-		this._torrentInfo.pieces = this._pieceCollector.getPieces();
+	private _pieces(pieceCollector: PieceCollector): void {
+		this._torrentInfo.pieces = pieceCollector.getPieces();
 	}
 
 	/**
