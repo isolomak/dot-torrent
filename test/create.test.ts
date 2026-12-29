@@ -331,6 +331,42 @@ describe('Create torrent file tests', () => {
 			);
 		});
 
+		test('should create "files" field for a directory with one file', async () => {
+			const sourcePath = path.join(DUMP_FOLDER, 'oneFile');
+			fs.mkdirSync(sourcePath);
+			fs.writeFileSync(path.join(sourcePath, 'a.txt'), 'content');
+
+			await create({
+				announceList: [],
+				source: sourcePath,
+			},           OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const resultInfo = result.info as BencodeDictionary;
+
+			assert.deepStrictEqual(
+				resultInfo.files,
+				[
+					{ length: 7, path: [ Buffer.from('a.txt') ] },
+				]
+			);
+			assert.equal('length' in resultInfo, false);
+		});
+
+		test('should create the same info if the source is a link to a directory', async () => {
+			const sourcePath = './test/testSources/directorySource';
+			const linkPath = path.join(DUMP_FOLDER, 'directorySource');
+			fs.symlinkSync(path.resolve(sourcePath), linkPath);
+
+			await create({ announceList: [], source: sourcePath }, OUT_PATH);
+			const expected = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+
+			await create({ announceList: [], source: linkPath }, OUT_PATH);
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+
+			assert.deepStrictEqual(result.info, expected.info);
+		});
+
 	});
 
 	describe('Length tests', () => {
