@@ -77,6 +77,18 @@ describe('Parse tests', () => {
 			]);
 		});
 
+		test('should ignore malformed announce list entries', () => {
+			const announceList = [
+				1111111,
+				'https://testtracker-1.net/testtopic.php?t=1111111',
+				[ 2222222, 'https://testtracker-3.net/testtopic.php?t=3333333' ],
+			];
+			const result = parse(bencodec.encode({ 'announce-list': announceList }));
+			assert.deepStrictEqual(result.announceList, [
+				'https://testtracker-3.net/testtopic.php?t=3333333',
+			]);
+		});
+
 	});
 
 	describe('Comment field tests', () => {
