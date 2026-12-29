@@ -71,6 +71,28 @@ function findInfoBytes(data: Buffer): Buffer | null {
 	return info;
 }
 
+/**
+ * Remove prototypes that bencodec takes from "__proto__" keys
+ */
+function resetPrototypes(decodedData: BencodeTypes): void {
+	const values = [ decodedData ];
+
+	// for...of visits values pushed during the loop, so nested data needs no recursion.
+	for (const value of values) {
+		if (typeof value !== 'object' || ArrayBuffer.isView(value)) {
+			continue ;
+		}
+
+		if (!Array.isArray(value)) {
+			Object.setPrototypeOf(value, Object.prototype);
+		}
+
+		for (const item of Object.values(value)) {
+			values.push(item);
+		}
+	}
+}
+
 export default class TorrentParser {
 
 	/**
@@ -78,6 +100,7 @@ export default class TorrentParser {
 	 */
 	public parse(data: Buffer | string): IDotTorrent {
 		const decodedData = bencodec.decode<BencodeDictionary>(data);
+		resetPrototypes(decodedData);
 
 		if (Array.isArray(decodedData) || Buffer.isBuffer(decodedData) || typeof decodedData !== 'object') {
 			throw new Error('TorrentParser failed to parse torrent. Invalid data');

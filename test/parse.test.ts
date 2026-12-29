@@ -19,6 +19,50 @@ describe('Parse tests', () => {
 
 	});
 
+	describe('"__proto__" key tests', () => {
+
+		test('should ignore torrent fields from a "__proto__" dictionary', () => {
+			const expected = parse('d4:infodee');
+			const result = parse('d9:__proto__d8:announce1:a7:comment1:b4:infod4:name1:cee4:infodee');
+
+			assert.deepStrictEqual(result, expected);
+		});
+
+		test('should ignore info from a "__proto__" dictionary', () => {
+			assert.deepStrictEqual(parse('d9:__proto__d4:infod4:name1:a6:lengthi5eeee'), parse('de'));
+		});
+
+		test('should ignore info fields from a "__proto__" dictionary', () => {
+			const info = 'd9:__proto__d6:lengthi5e4:name1:a12:piece lengthi1e6:pieces1:b7:privatei1eee';
+			const result = parse(`d4:info${info}e`);
+
+			assert.deepStrictEqual(result, {
+				...parse('d4:infodee'),
+				infoHash: crypto.createHash('sha1').update(info).digest('hex'),
+			});
+		});
+
+		test('should ignore file fields from a "__proto__" dictionary', () => {
+			const files = 'ld9:__proto__d6:lengthi5e4:pathl1:aeeed6:lengthi7e4:pathl1:beee';
+
+			assert.deepStrictEqual(
+				parse(`d4:infod5:files${files}ee`).files,
+				[ { path: 'b', length: 7, offset: 0 } ]
+			);
+		});
+
+		test('should parse own fields next to a "__proto__" string', () => {
+			const info = 'd9:__proto__1:a4:name1:be';
+
+			assert.deepStrictEqual(parse(`d9:__proto__1:a7:commentd9:__proto__1:ae4:info${info}e`), {
+				...parse('d4:infodee'),
+				name: 'b',
+				infoHash: crypto.createHash('sha1').update(info).digest('hex'),
+			});
+		});
+
+	});
+
 	describe('Announce field tests', () => {
 
 		test('should parse announce field', () => {
