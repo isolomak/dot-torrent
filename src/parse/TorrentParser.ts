@@ -4,6 +4,95 @@ import crypto from 'crypto';
 import { IDotTorrent, IDotTorrentFileInfo } from '../types';
 import { join } from 'path';
 
+/**
+ * Find bytes of the top-level info. The last one counts, as in the decoded data.
+ * Returns null if bencodec may read other bytes: a string length without a colon
+ * or with anything except digits, or an integer that is not closed or has a colon after it.
+ */
+function findInfoBytes(data: Buffer): Buffer | null {
+	const parents: Array<string> = [];
+	let index = 0;
+	let info: Buffer | null = null;
+	let infoStart = -1;
+	let isKeyExpected = false;
+
+	do {
+		const flag = String.fromCharCode(data[index]);
+
+		if (flag === 'e' && (isKeyExpected || parents[parents.length - 1] === 'l')) {
+			parents.pop();
+			index++;
+		}
+		else if (flag >= '0' && flag <= '9') {
+			const start = data.indexOf(':', index) + 1;
+			const length = data.toString('latin1', index, start - 1);
+
+			if (!/^\d+$/.test(length)) {
+				return null;
+			}
+
+			index = start + Number(length);
+
+			if (isKeyExpected) {
+				isKeyExpected = false;
+
+				if (parents.length === 1) {
+					infoStart = data.toString('latin1', start, index) === 'info' ? index : -1;
+				}
+				continue ;
+			}
+		}
+		else if (isKeyExpected) {
+			return null;
+		}
+		else if (flag === 'd' || flag === 'l') {
+			parents.push(flag);
+			isKeyExpected = flag === 'd';
+			index++;
+			continue ;
+		}
+		else {
+			const end = data.indexOf('e', index);
+
+			if (!/^i\+?-?[\d.]*$/.test(data.toString('latin1', index, end))) {
+				return null;
+			}
+
+			index = end + 1;
+		}
+
+		isKeyExpected = parents[parents.length - 1] === 'd';
+
+		if (parents.length === 1 && infoStart !== -1) {
+			info = data.subarray(infoStart, index);
+		}
+	} while (parents.length);
+
+	return info;
+}
+
+/**
+ * Remove prototypes that bencodec takes from "__proto__" keys
+ */
+function resetPrototypes(decodedData: BencodeTypes): void {
+	const values = [ decodedData ];
+
+	// for...of visits values pushed during the loop, so nested data needs no recursion.
+	for (const value of values) {
+		if (typeof value !== 'object' || ArrayBuffer.isView(value)) {
+			continue ;
+		}
+
+		if (!Array.isArray(value)) {
+			Object.setPrototypeOf(value, Object.prototype);
+		}
+
+		for (const item of Object.values(value)) {
+			values.push(item);
+		}
+	}
+}
+
 export default class TorrentParser {
 
 	/**
@@ -11,6 +100,7 @@ export default class TorrentParser {
 	 */
 	public parse(data: Buffer | string): IDotTorrent {
 		const decodedData = bencodec.decode<BencodeDictionary>(data);
+		resetPrototypes(decodedData);
 
 		if (Array.isArray(decodedData) || Buffer.isBuffer(decodedData) || typeof decodedData !== 'object') {
 			throw new Error('TorrentParser failed to parse torrent. Invalid data');
@@ -24,7 +114,7 @@ export default class TorrentParser {
 			createdAt: TorrentParser._creationDate(decodedData),
 			encoding: TorrentParser._encoding(decodedData),
 			files: TorrentParser._files(decodedData),
-			infoHash: TorrentParser._infoHash(decodedData),
+			infoHash: TorrentParser._infoHash(decodedData, data),
 			name: TorrentParser._name(decodedData),
 			pieceLength: TorrentParser._pieceLength(decodedData),
 			pieces: TorrentParser._pieces(decodedData),
@@ -258,9 +348,12 @@ export default class TorrentParser {
 	/**
 	 * Get infoHash
 	 */
-	private static _infoHash(decodedData: BencodeDictionary): string {
+	private static _infoHash(decodedData: BencodeDictionary, data: Buffer | string): string {
+		const info = TorrentParser._info(decodedData);
+		const infoBytes = info && findInfoBytes(Buffer.isBuffer(data) ? data : Buffer.from(data));
+
 		return crypto.createHash('sha1')
-			.update(bencodec.encode(TorrentParser._info(decodedData) || ''))
+			.update(infoBytes || bencodec.encode(info || ''))
 			.digest('hex');
 	}
 
