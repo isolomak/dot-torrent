@@ -57,7 +57,7 @@ export default class SourceParser {
 		return {
 			fullPath: path.resolve(filePath),
 			relativePath: path.relative(this._source, filePath),
-			length: size ? size : fs.statSync(this._source).size,
+			length: size ?? fs.statSync(this._source).size,
 		};
 	}
 

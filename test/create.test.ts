@@ -308,6 +308,29 @@ describe('Create torrent file tests', () => {
 			);
 		});
 
+		test('should set zero length for an empty file in a directory', async () => {
+			const sourcePath = path.join(DUMP_FOLDER, 'withEmptyFile');
+			fs.mkdirSync(sourcePath);
+			fs.writeFileSync(path.join(sourcePath, 'a.txt'), '');
+			fs.writeFileSync(path.join(sourcePath, 'b.txt'), 'content');
+
+			await create({
+				announceList: [],
+				source: sourcePath,
+			},           OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const resultInfo = result.info as BencodeDictionary;
+
+			assert.deepStrictEqual(
+				resultInfo.files,
+				[
+					{ length: 0, path: [ Buffer.from('a.txt') ] },
+					{ length: 7, path: [ Buffer.from('b.txt') ] },
+				]
+			);
+		});
+
 	});
 
 	describe('Length tests', () => {
