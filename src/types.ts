@@ -1,3 +1,4 @@
+/// <reference types="node" preserve="true" />
 /**
  * Parsed file info from provided source
  */

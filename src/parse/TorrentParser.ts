@@ -1,3 +1,4 @@
+/// <reference types="node" preserve="true" />
 import bencodec, { BencodeDictionary, BencodeTypes } from 'bencodec';
 import crypto from 'crypto';
 import { IDotTorrent, IDotTorrentFileInfo } from '../types';

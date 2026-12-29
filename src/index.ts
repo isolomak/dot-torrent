@@ -1,3 +1,4 @@
+/// <reference types="node" preserve="true" />
 import { readFileSync } from 'fs';
 import { readFile } from 'fs/promises';
 import TorrentGenerator from './create/TorrentGenerator';

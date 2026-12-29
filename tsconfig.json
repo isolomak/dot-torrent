@@ -5,15 +5,19 @@
     "esModuleInterop": true,
     "target": "es6",
     "noImplicitAny": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
+    "types": [
+      "jest",
+      "node"
+    ],
     "allowJs": false,
     "removeComments": false,
     "preserveConstEnums": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "watch": false,
     "pretty": true,
     "strict": true,
+    "rootDir": "./src",
     "outDir": "./lib/",
     "lib": [
       "es6",

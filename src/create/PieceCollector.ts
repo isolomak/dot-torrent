@@ -1,3 +1,4 @@
+/// <reference types="node" preserve="true" />
 import crypto from 'crypto';
 import * as fs from 'fs';
 
