@@ -1,7 +1,7 @@
 import assert from 'assert';
 import bencodec from 'bencodec';
 import crypto from 'crypto';
-import { parse } from '../src';
+import { parse, TorrentParser } from '../src';
 import { join } from 'path';
 
 describe('Parse tests', () => {
@@ -15,6 +15,50 @@ describe('Parse tests', () => {
 
 		test('should throw error on string', () => {
 			assert.throws(() => parse(bencodec.encode([ 'https://testtracker-1.net/testtopic.php?t=1111111' ])));
+		});
+
+	});
+
+	describe('"__proto__" key tests', () => {
+
+		test('should ignore torrent fields from a "__proto__" dictionary', () => {
+			const expected = parse('d4:infodee');
+			const result = parse('d9:__proto__d8:announce1:a7:comment1:b4:infod4:name1:cee4:infodee');
+
+			assert.deepStrictEqual(result, expected);
+		});
+
+		test('should ignore info from a "__proto__" dictionary', () => {
+			assert.deepStrictEqual(parse('d9:__proto__d4:infod4:name1:a6:lengthi5eeee'), parse('de'));
+		});
+
+		test('should ignore info fields from a "__proto__" dictionary', () => {
+			const info = 'd9:__proto__d6:lengthi5e4:name1:a12:piece lengthi1e6:pieces1:b7:privatei1eee';
+			const result = parse(`d4:info${info}e`);
+
+			assert.deepStrictEqual(result, {
+				...parse('d4:infodee'),
+				infoHash: crypto.createHash('sha1').update(info).digest('hex'),
+			});
+		});
+
+		test('should ignore file fields from a "__proto__" dictionary', () => {
+			const files = 'ld9:__proto__d6:lengthi5e4:pathl1:aeeed6:lengthi7e4:pathl1:beee';
+
+			assert.deepStrictEqual(
+				parse(`d4:infod5:files${files}ee`).files,
+				[ { path: 'b', length: 7, offset: 0 } ]
+			);
+		});
+
+		test('should parse own fields next to a "__proto__" string', () => {
+			const info = 'd9:__proto__1:a4:name1:be';
+
+			assert.deepStrictEqual(parse(`d9:__proto__1:a7:commentd9:__proto__1:ae4:info${info}e`), {
+				...parse('d4:infodee'),
+				name: 'b',
+				infoHash: crypto.createHash('sha1').update(info).digest('hex'),
+			});
 		});
 
 	});
@@ -252,6 +296,59 @@ describe('Parse tests', () => {
 			assert.deepStrictEqual(result.infoHash, crypto.createHash('sha1')
 				.update(bencodec.encode(info))
 				.digest('hex'));
+		});
+
+		describe('Original info bytes', () => {
+			const sha1 = (data: Buffer | string) => crypto.createHash('sha1').update(data).digest('hex');
+
+			test.each([
+				[ 'unsorted keys', 'd4:name1:a6:lengthi5ee' ],
+				[ 'a duplicate key', 'd4:name1:a4:name1:be' ],
+				[ 'an integer above 2^53', 'd6:lengthi9007199254740993e4:name1:ae' ],
+				[ 'an integer with leading zeros', 'd6:lengthi005e4:name1:ae' ],
+				[ 'a fraction', 'd6:lengthi5.5e4:name1:ae' ],
+				[ 'keys sorted by bytes', 'd4:name1:a3:\uff5ei1e4:\u{1f600}i1ee' ],
+				[ 'nested lists and dictionaries', 'd5:filesld4:pathl1:bee3:fooled1:bi1e1:adeee4:name1:ae' ],
+				[ 'an "info" key inside', 'd4:infod1:b0:1:a0:e4:name1:ae' ],
+			])('should create infoHash for %s', (_, info) => {
+				const torrent = `d7:comment4:info4:info${info}3:zzzi1ee`;
+
+				assert.equal(parse(torrent).infoHash, sha1(info));
+				assert.equal(parse(Buffer.from(torrent)).infoHash, sha1(info));
+				assert.equal(new TorrentParser().parse(Buffer.from(torrent)).infoHash, sha1(info));
+				// @ts-ignore - for testing purposes
+				assert.equal(parse(Uint8Array.from(Buffer.from(torrent))).infoHash, sha1(info));
+			});
+
+			test('should create infoHash for a key that is not UTF-8', () => {
+				const info = Buffer.from('d4:name1:a2:\xff\xfei1ee', 'latin1');
+
+				assert.equal(
+					parse(Buffer.concat([ Buffer.from('d4:info'), info, Buffer.from('e') ])).infoHash,
+					sha1(info)
+				);
+			});
+
+			test('should create infoHash from the last info, like the other fields', () => {
+				const result = parse('d4:infod4:name1:a1:bi1ee4:infod4:name1:b1:ai1eee');
+
+				assert.equal(result.name, 'b');
+				assert.equal(result.infoHash, sha1('d4:name1:b1:ai1ee'));
+			});
+
+			test('should ignore bytes after the torrent', () => {
+				assert.equal(parse('d4:infod4:name1:a1:bi1eee\n').infoHash, sha1('d4:name1:a1:bi1ee'));
+			});
+
+			test.each([
+				[ 'a string without a colon', '4:name1:b1:a1cee', 'd1:a1:c4:name1:be' ],
+				[ 'a key without a colon', '4:name1:b1a1:cee', 'd1:a1:c4:name1:be' ],
+				[ 'a key with an integer flag', '4:name1:bi1e:a1:cee', 'd1:a1:c4:name1:be' ],
+				[ 'a colon after an integer', '4:name1:b1:ai1e:ee', 'd1:ai1e4:name1:be' ],
+				[ 'an integer without an end', '4:name1:b1:ai1:ee', 'd1:ai1e4:name1:be' ],
+			])('should create infoHash from the encoded info for %s', (_, fields, encodedInfo) => {
+				assert.equal(parse(`d4:infod${fields}`).infoHash, sha1(encodedInfo));
+			});
 		});
 
 	});
