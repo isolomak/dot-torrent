@@ -2,6 +2,13 @@ import fs from 'fs';
 import path from 'path';
 import { ISourceFileInfo } from '../types';
 
+/**
+ * Create error with a code, like errors from fs
+ */
+function createError(code: string, message: string): Error {
+	return Object.assign(new Error(`${code}: ${message}`), { code });
+}
+
 export default class SourceParser {
 
 	private _files: Array<ISourceFileInfo>;
@@ -78,15 +85,25 @@ export default class SourceParser {
 	/**
 	 * Find all files in directory and collect info
 	 */
-	private _collectDirectoryFilesRecursively(directoryPath: string): void {
+	private _collectDirectoryFilesRecursively(directoryPath: string, parentPaths: Array<string> = []): void {
+		const realPath = fs.realpathSync(directoryPath);
+
+		if (parentPaths.includes(realPath)) {
+			throw createError('ELOOP', `link to a parent directory '${directoryPath}'`);
+		}
+
 		const files = fs.readdirSync(directoryPath);
 
 		for (const file of files) {
 			const filePath = path.join(directoryPath, file);
-			const fileStats = fs.lstatSync(filePath);
+			const fileStats = fs.statSync(filePath, { throwIfNoEntry: false });
+
+			if (!fileStats) {
+				throw createError('ENOENT', `broken link '${filePath}'`);
+			}
 
 			fileStats.isDirectory()
-				? this._collectDirectoryFilesRecursively(filePath)
+				? this._collectDirectoryFilesRecursively(filePath, [ ...parentPaths, realPath ])
 				: this._files.push( this.getFileInfo(filePath, fileStats.size) );
 		}
 	}

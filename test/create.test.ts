@@ -388,6 +388,73 @@ describe('Create torrent file tests', () => {
 			assert.deepStrictEqual(result.info, expected.info);
 		});
 
+		describe('Links in a directory', () => {
+			const TARGET_PATH = path.join(DUMP_FOLDER, 'linkTargets');
+
+			const createWithLinks = async (name: string, links: Record<string, string>) => {
+				const sourcePath = path.join(DUMP_FOLDER, name);
+				fs.mkdirSync(sourcePath);
+
+				for (const link of Object.keys(links)) {
+					fs.symlinkSync(path.resolve(links[link]), path.join(sourcePath, link));
+				}
+
+				await create({ announceList: [], source: sourcePath }, OUT_PATH);
+
+				return (bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary).info as BencodeDictionary;
+			};
+
+			beforeAll(() => {
+				fs.mkdirSync(TARGET_PATH);
+				fs.writeFileSync(path.join(TARGET_PATH, 'target.txt'), 'content');
+			});
+
+			test('should use the target size for a link to a file', async () => {
+				const info = await createWithLinks('fileLink', { 'link.txt': path.join(TARGET_PATH, 'target.txt') });
+
+				assert.deepStrictEqual(info.files, [ { length: 7, path: [ Buffer.from('link.txt') ] } ]);
+				assert.deepStrictEqual(info.pieces, Buffer.from('040f06fd774092478d450774f5ba30c5da78acc8', 'hex'));
+			});
+
+			test('should collect files from every link to the same directory', async () => {
+				const info = await createWithLinks('directoryLinks', { a: TARGET_PATH, b: TARGET_PATH });
+
+				assert.deepStrictEqual(info.files, [
+					{ length: 7, path: [ Buffer.from('a'), Buffer.from('target.txt') ] },
+					{ length: 7, path: [ Buffer.from('b'), Buffer.from('target.txt') ] },
+				]);
+			});
+
+			test('should reject if a link is broken', async () => {
+				await assert.rejects(
+					createWithLinks('brokenLink', { link: path.join(TARGET_PATH, 'missing') }),
+					{ code: 'ENOENT', message: `ENOENT: broken link '${path.join(DUMP_FOLDER, 'brokenLink', 'link')}'` }
+				);
+			});
+
+			test('should reject if a link leads to its parent directory', async () => {
+				await assert.rejects(
+					createWithLinks('parentLink', {
+						a: path.join(DUMP_FOLDER, 'parentLink'),
+						b: path.join(DUMP_FOLDER, 'parentLink'),
+					}),
+					{ code: 'ELOOP', message: `ELOOP: link to a parent directory '${path.join(DUMP_FOLDER, 'parentLink', 'a')}'` }
+				);
+			});
+
+			test('should reject if links in two directories lead to each other', async () => {
+				const otherPath = path.join(DUMP_FOLDER, 'otherDirectory');
+				fs.mkdirSync(otherPath);
+				fs.symlinkSync(path.resolve(DUMP_FOLDER, 'crossLinks'), path.join(otherPath, 'back'));
+
+				await assert.rejects(
+					createWithLinks('crossLinks', { other: otherPath }),
+					{ code: 'ELOOP', message: `ELOOP: link to a parent directory '${path.join(DUMP_FOLDER, 'crossLinks', 'other', 'back')}'` }
+				);
+			});
+
+		});
+
 	});
 
 	describe('Length tests', () => {
