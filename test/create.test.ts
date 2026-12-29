@@ -3,7 +3,7 @@ import bencodec from 'bencodec';
 import { BencodeDictionary } from 'bencodec/lib/types';
 import fs from 'fs';
 import path from 'path';
-import { create } from '../src';
+import { create, TorrentGenerator } from '../src';
 
 const deleteFolderRecursively = (filePath: string) => {
 	if (fs.existsSync(filePath)) {
@@ -47,6 +47,16 @@ describe('Create torrent file tests', () => {
 			finally {
 				assert.throws(f);
 			}
+		});
+
+		test('should throw error if a source file can not be read', async () => {
+			const sourcePath = path.join(DUMP_FOLDER, 'removed.txt');
+			fs.writeFileSync(sourcePath, 'content');
+
+			const generator = new TorrentGenerator({ announceList: [], source: sourcePath });
+			fs.unlinkSync(sourcePath);
+
+			await assert.rejects(generator.create(OUT_PATH), { code: 'ENOENT' });
 		});
 
 	});
@@ -255,7 +265,7 @@ describe('Create torrent file tests', () => {
 			);
 		});
 
-		test('should not push files into "files" field for single file torrent', async () => {
+		test('should not create "files" field for single file torrent', async () => {
 			await create({
 				announceList: [],
 				source: './test/testSources/directorySource/file_1.txt',
@@ -264,10 +274,7 @@ describe('Create torrent file tests', () => {
 			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
 			const resultInfo = result.info as BencodeDictionary;
 
-			assert.deepStrictEqual(
-				resultInfo.files,
-				[]
-			);
+			assert.equal('files' in resultInfo, false);
 		});
 
 	});
@@ -293,6 +300,42 @@ describe('Create torrent file tests', () => {
 			await create({
 				announceList: [],
 				source: './test/testSources/directorySource',
+			},           OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const resultInfo = result.info as BencodeDictionary;
+
+			assert.deepStrictEqual(
+				resultInfo.length,
+				undefined
+			);
+		});
+
+		test('should use the target size if the source is a link to a file', async () => {
+			const linkPath = path.join(DUMP_FOLDER, 'link.txt');
+			fs.symlinkSync(path.resolve('./test/testSources/directorySource/file_1.txt'), linkPath);
+
+			await create({
+				announceList: [],
+				source: linkPath,
+			},           OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const resultInfo = result.info as BencodeDictionary;
+
+			assert.deepStrictEqual(
+				resultInfo.length,
+				61372
+			);
+		});
+
+		test('should not create "length" field for empty directory', async () => {
+			const emptyPath = path.join(DUMP_FOLDER, 'empty');
+			fs.mkdirSync(emptyPath);
+
+			await create({
+				announceList: [],
+				source: emptyPath,
 			},           OUT_PATH);
 
 			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
@@ -377,6 +420,24 @@ describe('Create torrent file tests', () => {
 				resultInfo.pieces,
 				Buffer.from(
 					'ad94bc52e5ff7282c34975e31e90b45b0fdbbc4d590d9b1882c45d1770934bcd5ffd9cb413d44b66eb943d44262d065ae9fbf014cfb4297b58ea85c30ec0745314c6ec17a61a11f6ec6e1c3ff074a259b7c9b586fef0f1a1748b721a1e4b878d09934434b21a5dbcf3c707be7df9a1d410345f1ff7529efc4fa9a4f617032f1abb8c9127ccb4719a546968175d13e9ebdb1bc0f53f23cb52c683616d30e5d50a',
+					'hex'
+				)
+			);
+		});
+
+		test('should create "pieces" field for single file torrent', async () => {
+			await create({
+				announceList: [],
+				source: './test/testSources/directorySource/file_1.txt',
+			},           OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const resultInfo = result.info as BencodeDictionary;
+
+			assert.deepStrictEqual(
+				resultInfo.pieces,
+				Buffer.from(
+					'ad94bc52e5ff7282c34975e31e90b45b0fdbbc4d590d9b1882c45d1770934bcd5ffd9cb413d44b66eb943d44262d065ae9fbf014cfb4297b58ea85c365ec23f0ef1d0533874937b4ae40a5982830c531',
 					'hex'
 				)
 			);

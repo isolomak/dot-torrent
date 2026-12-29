@@ -2,9 +2,16 @@ import bencodec from 'bencodec';
 import { BencodeDictionary } from 'bencodec/lib/types';
 import fs from 'fs';
 import path from 'path';
-import { ICreateTorrentParams } from '../types';
+import { ICreateTorrentParams, ISourceFileInfo } from '../types';
 import PieceCollector from './PieceCollector';
 import SourceParser from './SourceParser';
+
+/**
+ * Check if the source is a file: only then is relativePath empty
+ */
+function isSingleFile(files: Array<ISourceFileInfo>): boolean {
+	return files.length === 1 && !files[0].relativePath;
+}
 
 export default class TorrentGenerator {
 
@@ -51,7 +58,13 @@ export default class TorrentGenerator {
 			this._publisher();
 			this._publisherUrl();
 
-			await this._pieces();
+			try {
+				await this._pieces();
+			}
+			catch (err) {
+				reject(err);
+				return ;
+			}
 
 			this._torrent.info = this._torrentInfo;
 
@@ -122,6 +135,10 @@ export default class TorrentGenerator {
 	private _files(): void {
 		const files = this._sourceParser.getFiles();
 
+		if (isSingleFile(files)) {
+			return ;
+		}
+
 		this._torrentInfo.files = files.map(file => {
 			return { length: file.length, path: [ file.relativePath ] };
 		});
@@ -134,9 +151,8 @@ export default class TorrentGenerator {
 	private _length(): void {
 		const files = this._sourceParser.getFiles();
 
-		if (!files.length) {
-			const sourceInfo = this._sourceParser.getFileInfo(this._parameters.source);
-			this._torrentInfo.length = sourceInfo.length;
+		if (isSingleFile(files)) {
+			this._torrentInfo.length = files[0].length;
 		}
 	}
 
