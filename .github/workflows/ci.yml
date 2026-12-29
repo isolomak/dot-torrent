@@ -6,22 +6,23 @@ on:
   pull_request:
     branches: [ master ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 18
+          node-version: 24
 
       - name: install
         run: npm ci
 
       - name: test
         run: npm test
-        
-      - name: coveralls
-        uses: coverallsapp/github-action@master
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: check built package loads
+        run: node -e "const { parse } = require('./'); if (parse('d4:infod4:name2:okee').name !== 'ok') process.exit(1)"
