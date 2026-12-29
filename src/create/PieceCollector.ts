@@ -32,6 +32,8 @@ export default class PieceCollector {
 	 * Read files and collect pieces
 	 */
 	public async collectFromFiles(): Promise<void> {
+		this._pieces = [];
+
 		for (const file of this._files) {
 			await this._readFile(file);
 		}

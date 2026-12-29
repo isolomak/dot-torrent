@@ -553,6 +553,18 @@ describe('Create torrent file tests', () => {
 			);
 		});
 
+		test('should create the same "pieces" field if called twice', async () => {
+			const generator = new TorrentGenerator({ announceList: [], source: './test/testSources/directorySource' });
+
+			await generator.create(OUT_PATH);
+			const expected = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+
+			await generator.create(OUT_PATH);
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+
+			assert.deepStrictEqual(result.info, expected.info);
+		});
+
 	});
 
 
