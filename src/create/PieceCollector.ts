@@ -2,9 +2,10 @@
 import crypto from 'crypto';
 import * as fs from 'fs';
 
+const READ_LENGTH = 262144;
+
 export default class PieceCollector {
 
-	private _buffer: Buffer;
 	private _files: Array<string>;
 	private _pieces: Array<Buffer>;
 	private _totalLength: number;
@@ -13,7 +14,6 @@ export default class PieceCollector {
 	 * Constructor
 	 */
 	constructor(files: Array<string>, totalLength: number) {
-		this._buffer = Buffer.alloc(0, 'utf-8');
 		this._files = files;
 		this._pieces = [];
 		this._totalLength = totalLength;
@@ -32,12 +32,40 @@ export default class PieceCollector {
 	 * Read files and collect pieces
 	 */
 	public async collectFromFiles(): Promise<void> {
-		this._pieces = [];
+		const pieceLength = this.getPieceLength();
+		const pieces: Array<Buffer> = [];
+		const buffer = Buffer.alloc(READ_LENGTH);
+		let hash = crypto.createHash('sha1');
+		let bytesLeft = pieceLength;
 
 		for (const file of this._files) {
-			await this._readFile(file);
+			const handle = await fs.promises.open(file);
+
+			try {
+				let bytesRead: number;
+
+				do {
+					({ bytesRead } = await handle.read(buffer, 0, Math.min(READ_LENGTH, bytesLeft), null));
+					hash.update(buffer.subarray(0, bytesRead));
+					bytesLeft -= bytesRead;
+
+					if (!bytesLeft) {
+						pieces.push(hash.digest());
+						hash = crypto.createHash('sha1');
+						bytesLeft = pieceLength;
+					}
+				} while (bytesRead);
+			}
+			finally {
+				await handle.close();
+			}
 		}
-		this._flushBuffer();
+
+		if (bytesLeft < pieceLength) {
+			pieces.push(hash.digest());
+		}
+
+		this._pieces = pieces;
 	}
 
 	/**
@@ -45,50 +73,6 @@ export default class PieceCollector {
 	 */
 	public getPieces(): Buffer {
 		return Buffer.concat(this._pieces);
-	}
-
-	/**
-	 * Process remaining buffer
-	 */
-	private _flushBuffer(): void {
-		while (this._buffer.length) {
-			this._collectPiece();
-		}
-	}
-
-	/**
-	 * Read file
-	 */
-	private async _readFile(filePath: string): Promise<unknown> {
-		return new Promise((resolve, reject) => {
-			const stream = fs.createReadStream(filePath);
-
-			stream.on('data', this._onFileData.bind(this));
-			stream.on('error', reject);
-			stream.on('close', resolve);
-		});
-	}
-
-	/**
-	 * File data stream listener
-	 */
-	private _onFileData(data: Buffer): void {
-		this._buffer = Buffer.concat([ this._buffer, data ]);
-
-		while (this._buffer.length > this.getPieceLength()) {
-			this._collectPiece();
-		}
-	}
-
-	/**
-	 * Extract pieces from buffer
-	 */
-	private _collectPiece(): void {
-		const piece = this._buffer.slice(0, this.getPieceLength());
-		this._buffer = this._buffer.slice(this.getPieceLength());
-		this._pieces.push(
-			crypto.createHash('sha1').update(piece).digest()
-		);
 	}
 
 }

@@ -1,6 +1,7 @@
 import assert from 'assert';
 import bencodec from 'bencodec';
 import { BencodeDictionary } from 'bencodec/lib/types';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { create, TorrentGenerator } from '../src';
@@ -551,6 +552,55 @@ describe('Create torrent file tests', () => {
 					'hex'
 				)
 			);
+		});
+
+		test('should not create an empty piece if the size is a multiple of the piece length', async () => {
+			const sourcePath = path.join(DUMP_FOLDER, 'twoPieces.txt');
+			fs.writeFileSync(sourcePath, Buffer.alloc(32768, 'dot-torrent'));
+
+			await create({ announceList: [], source: sourcePath }, OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const resultInfo = result.info as BencodeDictionary;
+
+			assert.deepStrictEqual(
+				resultInfo.pieces,
+				Buffer.from('f779d5468139661a4d7db1162e77c3fd0e38a70612fe656b6f77ce2e3ccc6b458ae8379f76811105', 'hex')
+			);
+		});
+
+		test('should create pieces across file borders', async () => {
+			const sourcePath = path.join(DUMP_FOLDER, 'fileBorders');
+			fs.mkdirSync(sourcePath);
+			[ 16384, 1, 0, 200000, 20000 ].forEach((size, index) => {
+				fs.writeFileSync(path.join(sourcePath, `${index}.txt`), Buffer.alloc(size, 'dot-torrent'));
+			});
+
+			await create({ announceList: [], source: sourcePath }, OUT_PATH);
+
+			const result = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+			const pieces = (result.info as BencodeDictionary).pieces as Buffer;
+
+			assert.equal(pieces.length, 15 * 20);
+			assert.equal(
+				crypto.createHash('sha1').update(pieces).digest('hex'),
+				'b27b9a45e00295114fe11c77d4594b1c9279a90c'
+			);
+		});
+
+		test('should create the same "pieces" field if called in parallel', async () => {
+			const generator = new TorrentGenerator({ announceList: [], source: './test/testSources/directorySource' });
+			const outPaths = [ OUT_PATH, path.join(DUMP_FOLDER, 'parallel.torrent') ];
+
+			await generator.create(OUT_PATH);
+			const expected = bencodec.decode(fs.readFileSync(OUT_PATH)) as BencodeDictionary;
+
+			await Promise.all(outPaths.map(async outPath => generator.create(outPath)));
+
+			for (const outPath of outPaths) {
+				const result = bencodec.decode(fs.readFileSync(outPath)) as BencodeDictionary;
+				assert.deepStrictEqual(result.info, expected.info);
+			}
 		});
 
 		test('should create the same "pieces" field if called twice', async () => {
